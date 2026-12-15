@@ -90,6 +90,34 @@ class Egoi_For_Wp_Admin {
 	];
 
 	/**
+	 * Name of the nonce field used by the plugin's admin forms that post back
+	 * to their own page.
+	 */
+	const ADMIN_FORM_NONCE_FIELD = 'egoi_admin_form_nonce';
+
+	/**
+	 * Print the nonce field for an admin form that posts back to its own page.
+	 *
+	 * @param string $form Short name of the form, e.g. 'integrations'.
+	 */
+	public static function admin_form_nonce_field( $form ) {
+		wp_nonce_field( 'egoi_admin_form_' . $form, self::ADMIN_FORM_NONCE_FIELD );
+	}
+
+	/**
+	 * Stop the request unless it comes from an administrator and carries the
+	 * nonce printed by admin_form_nonce_field() for the same form.
+	 *
+	 * @param string $form Short name of the form, e.g. 'integrations'.
+	 */
+	public static function verify_admin_form( $form ) {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to access this page.' ), '', array( 'response' => 403 ) );
+		}
+		check_admin_referer( 'egoi_admin_form_' . $form, self::ADMIN_FORM_NONCE_FIELD );
+	}
+
+	/**
 	 * Initialize the class and set its properties.
 	 *
 	 * @since    1.0.0
@@ -1314,7 +1342,7 @@ class Egoi_For_Wp_Admin {
 				'status'    => '1',
 			);
 
-			$sql_exists = "SELECT COUNT(*) AS COUNT FROM $table WHERE wp='$wp' OR egoi='$egoi'";
+			$sql_exists = $wpdb->prepare( "SELECT COUNT(*) AS COUNT FROM $table WHERE wp = %s OR egoi = %s", $wp, $egoi );
 			$exists     = $wpdb->get_results( $sql_exists );
 
 			if ( ! $exists[0]->COUNT ) {
@@ -1602,14 +1630,18 @@ class Egoi_For_Wp_Admin {
 				$download_expiry = get_post_meta( $product->ID, '_download_expiry', true );
 				$url             = get_permalink( $product->ID );
 
+				// Public endpoint: clamp the precision and the separator length so a
+				// request can't make number_format()/str_replace() exhaust memory.
 				if ( isset( $params['decimal_space'] ) && is_numeric( $params['decimal_space'] ) ) {
-					$price = number_format( (float) $price, (int) $params['decimal_space'] );
-					$sale  = number_format( (float) $sale, (int) $params['decimal_space'] );
+					$decimal_space = min( max( 0, (int) $params['decimal_space'] ), 6 );
+					$price         = number_format( (float) $price, $decimal_space );
+					$sale          = number_format( (float) $sale, $decimal_space );
 				}
 
 				if ( isset( $params['decimal_sep'] ) ) {
-					$price = str_replace( '.', str_replace( '"', '', $params['decimal_sep'] ), $price );
-					$sale  = str_replace( '.', str_replace( '"', '', $params['decimal_sep'] ), $sale );
+					$decimal_sep = mb_substr( str_replace( '"', '', (string) $params['decimal_sep'] ), 0, 2 );
+					$price       = str_replace( '.', $decimal_sep, $price );
+					$sale        = str_replace( '.', $decimal_sep, $sale );
 				}
 
 				$products_data['items']['item'][] = array(
